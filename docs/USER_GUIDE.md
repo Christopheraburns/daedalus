@@ -6,7 +6,7 @@ Where a feature has been verified only against the fakes in Daedalus's own test 
 
 > **Verified against fakes only.** The behaviour is tested end to end in Daedalus, but not yet against the real product.
 
-Last updated: 2026-11-02. The diagrams numbered C and E are drawn as inline SVG; the rest use Mermaid. GitHub does not render inline SVG in Markdown, so read this guide in an editor preview, a documentation site, or the exported page when you need those two.
+Last updated: 2026-12-01. The diagrams numbered C and E are drawn as inline SVG; the rest use Mermaid. GitHub does not render inline SVG in Markdown, so read this guide in an editor preview, a documentation site, or the exported page when you need those two.
 
 ---
 
@@ -540,6 +540,9 @@ flowchart LR
   subgraph Catalogue["Catalogue"]
     AD[atlas_discovery<br/>atlas_entities<br/>atlas_glossary<br/>atlas_types] --> AT[Apache Atlas v2]
   end
+  subgraph SQL["SQL"]
+    TR[trino_sql] --> TV[Trino<br/>CDW virtual warehouse]
+  end
   subgraph CDP["CDP control plane"]
     LO[cdp_lakehouseopt] --> CP[api.region.cdp.cloudera.com<br/>signed with a CDP API key]
     DC[cdp_datacatalog] --> CP
@@ -552,7 +555,7 @@ flowchart LR
 
 *Diagram G. Where each pack talks to. Dotted lines show the packs that can go through Knox instead of directly, chosen by the `prefix` setting and the connection's authentication mode.*
 
-> **Verified against fakes only.** All twelve packs below are tested end to end against fakes of their APIs in Daedalus's mock service. None has yet been run against a real Ranger, Atlas, Recon or CDP tenant; the WebHDFS and S3 packs have been run against the SeaweedFS S3 gateway and an in-memory WebHDFS. Section 2 of `docs/BURNDOWN.md` lists what each real verification needs.
+> **Verified against fakes only.** All thirteen packs below are tested end to end against fakes of their APIs in Daedalus's mock service. None has yet been run against a real Ranger, Atlas, Recon or CDP tenant; the WebHDFS and S3 packs have been run against the SeaweedFS S3 gateway and an in-memory WebHDFS. Section 2 of `docs/BURNDOWN.md` lists what each real verification needs.
 
 ### 5.2 Files: `hdfs` and `webhdfs_admin`
 
@@ -635,7 +638,24 @@ Seed `cdp_datacatalog` (4 tools): the Data Shares a Data Lake publishes with the
 
 Example question: *"What do we share with Acme, does it include anything without column masking, and what sensitive columns has the profiler flagged this month?"*
 
-### 5.9 Recommended server recipes
+### 5.9 SQL over Trino: `trino_sql`
+
+Seed `trino_sql` (6 tools) runs read-only SQL through Trino's HTTP statement protocol, which a Cloudera Data Warehouse Trino virtual warehouse and any Trino or Presto coordinator speak: list catalogs, schemas and tables, describe a table, count rows, and run one SELECT, WITH, SHOW, DESCRIBE or EXPLAIN with a row cap. Past the cap the statement is cancelled, so a runaway query never floods the executor or the model's context.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `catalog`, `schema` | `""` | defaults for unqualified table names |
+| `max_rows` | 200 | the most rows one query returns; a `LIMIT` in the SQL applies first |
+| `timeout_seconds` | 60 | how long a statement may run before the pack cancels it |
+| `prefix` | `""` | a path in front of `/v1/statement` when a gateway fronts the coordinator |
+| `user` | the Basic account's user, else the caller | the `X-Trino-User` sent |
+| `header_prefix` | `Trino` | `Presto` for coordinators older than Trino 351 |
+
+Connection: `basic` with the workload user over HTTPS, or `forward-token` when the coordinator trusts the caller's JWT. Trino runs every statement as that user and Ranger decides what it may read; the pack's statement check only prevents accidents. The pack's `run(ctx, sql, limit)` and `records(columns, rows)` helpers are importable, so a project pack written in the Builder can add a purpose-built tool in a few lines (Part 6).
+
+Example question: *"How many vessel reports arrived in the last hour, and which ships were they?"*
+
+### 5.10 Recommended server recipes
 
 | Server | Packs | Connection and identity |
 |---|---|---|
@@ -643,6 +663,7 @@ Example question: *"What do we share with Acme, does it include anything without
 | Who may see what | `ranger_public` | `basic` as an Auditor with `scope: caller`, or `forward-token` through Knox |
 | Catalogue | the four Atlas packs | `forward-token` through Knox so each user sees their own catalogue |
 | Lakehouse maintenance | `cdp_lakehouseopt`, `cdp_datacatalog`, `ozone_recon` | `cdp-apikey` for the control plane; Recon with its own connection |
+| Lake queries | `trino_sql` plus a project pack with purpose-built questions | `basic` with a workload user on the CDW Trino virtual warehouse |
 
 Keep the agent-facing descriptions short and in the agent's language; the pack docstrings are written for that but you may rewrite them per tool.
 

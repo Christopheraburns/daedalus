@@ -1946,3 +1946,191 @@ async def cdp_datacatalog(operation: str, request: Request):
             items = [t for t in items if t["profiledAt"] >= body["profiledSince"][:19].ljust(20, "Z") or t["profiledAt"] >= body["profiledSince"]]
         return {"suggestedTags": [{"qualifiedName": t["qualifiedName"], "tags": t["tags"]} for t in items]}
     return cdp_error(404, "NOT_FOUND", f"Unknown operation {operation}")
+
+
+# ---- Trino fake -----------------------------------------------------------------------------------------------------------
+# Trino's HTTP statement protocol over an in-memory SQLite warehouse shaped like the Horus lake (schema v2, one
+# events table). POST /v1/statement queues a statement; GET nextUri pages 50 rows at a time; DELETE cancels.
+# Basic authentication against TRINO_ACCOUNTS; X-Trino-User (or X-Presto-User) must match the account, as Trino
+# treats a different name as impersonation. Query failures come back as HTTP 200 with an error body, as Trino does.
+import sqlite3 as _sqlite3
+import uuid as _uuid
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+TRINO_ACCOUNTS = {"horus": "horus-secret", "analyst": "analyst-secret"}
+TRINO_CATALOGS = {"iceberg": ["horus_dev", "information_schema"], "system": ["runtime", "information_schema"]}
+TRINO_TABLES = {("iceberg", "horus_dev"): ["alerts_iceberg", "events_iceberg"], ("system", "runtime"): ["nodes", "queries"]}
+TRINO_COLUMNS = [("event_id", "varchar", "feed id, provider-prefixed"), ("asset_id", "varchar", "MMSI, ICAO hex or provider id"), ("id_scheme", "varchar", ""), ("asset_type", "varchar", "FLIGHT, VESSEL, SEISMIC, FIRE, WEATHER"),
+    ("asset_subtype", "varchar", ""), ("display_name", "varchar", ""), ("lat", "double", ""), ("lon", "double", ""), ("alt_m", "double", ""), ("speed_mps", "double", ""), ("course_deg", "double", ""), ("heading_deg", "double", ""),
+    ("event_time", "timestamp(6)", "when the source observed it, UTC"), ("captured_at", "timestamp(6)", ""), ("source_provider", "varchar", ""), ("source_feed", "varchar", ""), ("source_confidence", "double", ""),
+    ("classification", "varchar", ""), ("payload", "varchar", "the whole canonical message")]
+TRINO_START = _dt.now(_tz.utc).replace(microsecond=0)
+TRINO_QUERIES = {}
+TRINO_PAGE = 50
+
+
+def trino_rows():
+    """Two hours of Horus-shaped observations ending now: six vessels and four flights in the Strait of Hormuz at
+    ten-minute steps, three earthquakes and two fires. Deterministic, so tests can count them."""
+    vessels = [("636019825", "PACIFIC TRADER", "tanker", 26.41, 56.22), ("477995300", "OCEAN HARMONY", "cargo", 26.52, 56.41), ("538005123", "GULF PIONEER", "tanker", 26.33, 56.05),
+        ("311000456", "NORTHERN STAR", "cargo", 26.61, 56.60), ("470902000", "AL SHAMAL", "military", 26.28, 56.30), ("255806000", "ATLANTIC WAVE", "tanker", 26.45, 56.75)]
+    flights = [("a1b2c3", "UAE204", "commercial", 26.2, 56.1, 10500.0), ("4b1805", "QTR8K", "commercial", 26.7, 56.5, 11200.0), ("ae1234", "RCH402", "military", 26.0, 56.9, 8200.0), ("3c6444", "DLH601", "commercial", 26.9, 55.8, 11800.0)]
+    rows = []
+    for step in range(12, -1, -1):
+        t = TRINO_START - _td(minutes=10 * step)
+        ts = t.strftime("%Y-%m-%d %H:%M:%S")
+        for i, (mmsi, name, sub, lat, lon) in enumerate(vessels):
+            lat2, lon2 = round(lat + 0.004 * (12 - step) * (1 if i % 2 else -1), 4), round(lon + 0.006 * (12 - step), 4)
+            rows.append((f"aisstream.io:{mmsi}", mmsi, "mmsi", "VESSEL", sub, name, lat2, lon2, None, 5.0 + i, 110.0 + i * 15, 108.0 + i * 15, ts, ts, "aisstream.io", "vessels", 0.9, "UNCLASSIFIED",
+                f'{{"entity": {{"id": "{mmsi}", "name": "{name}", "entityType": "VESSEL"}}}}'))
+        for i, (hexid, callsign, sub, lat, lon, alt) in enumerate(flights):
+            lat2, lon2 = round(lat + 0.03 * (12 - step), 4), round(lon - 0.02 * (12 - step), 4)
+            rows.append((f"adsb.lol:{hexid}", hexid, "icao24", "FLIGHT", sub, callsign, lat2, lon2, alt, 230.0 + i * 5, 300.0, None, ts, ts, "adsb.lol", "flights", 0.95, "UNCLASSIFIED",
+                f'{{"entity": {{"id": "{hexid}", "name": "{callsign}", "entityType": "FLIGHT"}}}}'))
+    for i, (qid, mag, lat, lon, minutes) in enumerate([("us7000abc1", 4.2, 27.9, 56.3, 95), ("us7000abc2", 3.1, 25.4, 57.2, 50), ("us7000abc3", 5.0, 28.6, 54.9, 15)]):
+        ts = (TRINO_START - _td(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+        rows.append((f"usgs:{qid}", qid, "usgs", "SEISMIC", "earthquake", f"M {mag} - Gulf of Oman", lat, lon, None, None, None, None, ts, ts, "usgs", "earthquakes", 1.0, "UNCLASSIFIED", f'{{"properties": {{"mag": {mag}}}}}'))
+    for i, (fid, lat, lon, minutes) in enumerate([("firms:1001", 25.9, 56.0, 70), ("firms:1002", 26.1, 55.6, 30)]):
+        ts = (TRINO_START - _td(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+        rows.append((fid, fid.split(":")[1], "firms", "FIRE", "thermal", f"Hotspot {i + 1}", lat, lon, None, None, None, None, ts, ts, "firms", "fires", 0.8, "UNCLASSIFIED", '{"properties": {"frp": 12.5}}'))
+    return rows
+
+
+def trino_db():
+    db = _sqlite3.connect(":memory:", check_same_thread=False)
+    db.execute("CREATE TABLE events_iceberg (" + ", ".join(f"{name} {'REAL' if t == 'double' else 'TEXT'}" for name, t, _ in TRINO_COLUMNS) + ")")
+    db.executemany("INSERT INTO events_iceberg VALUES (" + ", ".join("?" * len(TRINO_COLUMNS)) + ")", trino_rows())
+    db.execute("CREATE TABLE alerts_iceberg (alert_id TEXT, alert_type TEXT, asset_id TEXT, event_time TEXT, lat REAL, lon REAL, details TEXT)")
+    db.execute("INSERT INTO alerts_iceberg VALUES ('al-1', 'AIS_GAP', '470902000', ?, 26.3, 56.3, 'no report for 35 minutes')", ((TRINO_START - _td(minutes=20)).strftime("%Y-%m-%d %H:%M:%S"),))
+    db.commit()
+    return db
+
+
+TRINO_DB = trino_db()
+
+
+def trino_error(name, message, status=200):
+    return JSONResponse({"id": "failed", "stats": {"state": "FAILED"}, "error": {"message": message, "errorName": name, "errorType": "USER_ERROR", "errorCode": 1}}, status_code=status)
+
+
+def trino_user_of(request):
+    header = request.headers.get("authorization", "")
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "basic":
+        return None
+    try:
+        user, _, password = base64.b64decode(value).decode().partition(":")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return user if TRINO_ACCOUNTS.get(user) == password else None
+
+
+def trino_type(values):
+    for v in values:
+        if v is None:
+            continue
+        return "bigint" if isinstance(v, int) else "double" if isinstance(v, float) else "varchar"
+    return "varchar"
+
+
+def trino_rewrite(sql):
+    """The few Trino spellings the demo tools use that SQLite does not know."""
+    sql = _re.sub(r'"?iceberg"?\."?horus_dev"?\.', "", sql)
+    sql = _re.sub(r'"?horus_dev"?\.', "", sql)
+    now = TRINO_START.strftime("%Y-%m-%d %H:%M:%S")  # the fake's clock stands at the rows' end time, so "last hour" always means the same rows
+    sql = _re.sub(r"now\(\)\s*-\s*interval\s*'(\d+)'\s*(hour|minute|day)s?", lambda m: f"datetime('{now}', '-{m.group(1)} {m.group(2)}s')", sql, flags=_re.I)
+    sql = _re.sub(r"\bnow\(\)", f"datetime('{now}')", sql, flags=_re.I)
+    sql = _re.sub(r"\bcurrent_timestamp\b", f"datetime('{now}')", sql, flags=_re.I)
+    sql = _re.sub(r"\bdate_trunc\('hour',\s*([a-z_]+)\)", r"strftime('%Y-%m-%d %H:00:00', \1)", sql, flags=_re.I)
+    sql = _re.sub(r'"([A-Za-z_][A-Za-z0-9_]*)"', r"\1", sql)
+    return sql
+
+
+def trino_execute(sql):
+    """(columns, rows) for one statement, or raise ValueError(errorName, message)."""
+    text = sql.strip().rstrip(";").strip()
+    upper = text.upper()
+    if upper == "SHOW CATALOGS":
+        return [("Catalog", "varchar")], [[c] for c in TRINO_CATALOGS]
+    m = _re.match(r"SHOW SCHEMAS (?:FROM|IN) \"?([A-Za-z_]+)\"?$", text, _re.I)
+    if m:
+        if m.group(1) not in TRINO_CATALOGS:
+            raise ValueError(("CATALOG_NOT_FOUND", f"line 1:1: Catalog '{m.group(1)}' not found"))
+        return [("Schema", "varchar")], [[s] for s in TRINO_CATALOGS[m.group(1)]]
+    m = _re.match(r"SHOW TABLES (?:FROM|IN) \"?([A-Za-z_]+)\"?\.\"?([A-Za-z_]+)\"?$", text, _re.I)
+    if m:
+        if (m.group(1), m.group(2)) not in TRINO_TABLES:
+            raise ValueError(("SCHEMA_NOT_FOUND", f"line 1:1: Schema '{m.group(1)}.{m.group(2)}' does not exist"))
+        return [("Table", "varchar")], [[t] for t in TRINO_TABLES[(m.group(1), m.group(2))]]
+    m = _re.match(r"(?:DESCRIBE|DESC) \"?([A-Za-z_]+)\"?\.\"?([A-Za-z_]+)\"?\.\"?([A-Za-z_]+)\"?$", text, _re.I)
+    if m:
+        if m.group(3) == "events_iceberg" and (m.group(1), m.group(2)) == ("iceberg", "horus_dev"):
+            return [("Column", "varchar"), ("Type", "varchar"), ("Extra", "varchar"), ("Comment", "varchar")], [[n, t, "", c] for n, t, c in TRINO_COLUMNS]
+        if m.group(3) == "alerts_iceberg":
+            return [("Column", "varchar"), ("Type", "varchar"), ("Extra", "varchar"), ("Comment", "varchar")], [[n, t, "", ""] for n, t in (("alert_id", "varchar"), ("alert_type", "varchar"), ("asset_id", "varchar"), ("event_time", "timestamp(6)"), ("lat", "double"), ("lon", "double"), ("details", "varchar"))]
+        raise ValueError(("TABLE_NOT_FOUND", f"line 1:1: Table '{m.group(1)}.{m.group(2)}.{m.group(3)}' does not exist"))
+    if not _re.match(r"(SELECT|WITH|VALUES|EXPLAIN)\b", upper):
+        raise ValueError(("PERMISSION_DENIED", f"Access Denied: Cannot execute statement as this user: {text[:40]}"))
+    try:
+        cursor = TRINO_DB.execute(trino_rewrite(text))
+        rows = [list(r) for r in cursor.fetchall()]
+    except _sqlite3.Error as exc:
+        message = str(exc)
+        if "no such table" in message:
+            raise ValueError(("TABLE_NOT_FOUND", f"line 1:15: Table 'iceberg.horus_dev.{message.split(': ')[-1]}' does not exist"))
+        raise ValueError(("SYNTAX_ERROR", f"line 1:1: {message}"))
+    names = [d[0] for d in cursor.description or []]
+    columns = [(name, trino_type([r[i] for r in rows])) for i, name in enumerate(names)]
+    return columns, rows
+
+
+def trino_page(request, qid, number):
+    q = TRINO_QUERIES[qid]
+    start, end = (number - 1) * TRINO_PAGE, number * TRINO_PAGE
+    page = {"id": qid, "infoUri": str(request.base_url) + f"ui/query.html?{qid}", "columns": [{"name": n, "type": t, "typeSignature": {"rawType": t.split("(")[0], "arguments": []}} for n, t in q["columns"]], "data": q["rows"][start:end], "stats": {"state": "RUNNING"}}
+    if end < len(q["rows"]):
+        page["nextUri"] = str(request.base_url) + f"v1/statement/executing/{qid}/{number + 1}"
+    else:
+        page["stats"] = {"state": "FINISHED"}
+    return page
+
+
+@app.post("/v1/statement")
+async def trino_statement(request: Request):
+    user = trino_user_of(request)
+    if user is None:
+        return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Trino"'}, content="Unauthorized")
+    wanted = request.headers.get("x-trino-user") or request.headers.get("x-presto-user")
+    if wanted and wanted != user:
+        return JSONResponse({"error": {"message": f"Access Denied: User {user} cannot impersonate user {wanted}", "errorName": "PERMISSION_DENIED", "errorType": "USER_ERROR", "errorCode": 4}}, status_code=403)
+    sql = (await request.body()).decode("utf-8")
+    try:
+        columns, rows = trino_execute(sql)
+    except ValueError as exc:
+        name, message = exc.args[0]
+        return trino_error(name, message)
+    qid = f"{TRINO_START.strftime('%Y%m%d_%H%M%S')}_{_uuid.uuid4().hex[:8]}"
+    TRINO_QUERIES[qid] = {"columns": columns, "rows": rows, "sql": sql, "user": user, "cancelled": False}
+    return {"id": qid, "infoUri": str(request.base_url) + f"ui/query.html?{qid}", "nextUri": str(request.base_url) + f"v1/statement/executing/{qid}/1", "stats": {"state": "QUEUED"}}
+
+
+@app.get("/v1/statement/executing/{qid}/{number}")
+async def trino_next(qid: str, number: int, request: Request):
+    if trino_user_of(request) is None:
+        return Response(status_code=401, content="Unauthorized")
+    if qid not in TRINO_QUERIES or TRINO_QUERIES[qid]["cancelled"]:
+        return trino_error("QUERY_NOT_FOUND", f"Query {qid} not found or cancelled", status=404) if qid not in TRINO_QUERIES else trino_error("USER_CANCELED", "Query was canceled")
+    return trino_page(request, qid, number)
+
+
+@app.delete("/v1/statement/executing/{qid}/{number}")
+async def trino_cancel(qid: str, number: int, request: Request):
+    if qid in TRINO_QUERIES:
+        TRINO_QUERIES[qid]["cancelled"] = True
+    return Response(status_code=204)
+
+
+@app.get("/fixture/trino/queries")
+def trino_queries():
+    """What the fake received: statements, users and whether each was cancelled."""
+    return [{"id": qid, "sql": q["sql"], "user": q["user"], "cancelled": q["cancelled"], "rows": len(q["rows"])} for qid, q in TRINO_QUERIES.items()]

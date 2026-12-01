@@ -484,7 +484,13 @@ Data Hub CRN once in the tool configuration and agents need not pass it. The
 tenth seed, `cdp_datacatalog` (4 tools), completes the catalogue backlog: the
 Data Shares a Data Lake publishes with their tables, columns, external readers
 and expiry, whether tables carry fine-grained Ranger policies before they are
-shared, and the sensitivity tags the Data Compliance profiler suggests. Editing a seed makes a
+shared, and the sensitivity tags the Data Compliance profiler suggests. The
+eleventh seed, `trino_sql` (6 tools), is read-only SQL over Trino's HTTP
+statement protocol, so it works against any Trino or Presto coordinator
+including a Cloudera Data Warehouse virtual warehouse: catalogs, schemas,
+tables, a table's columns, row counts and one SELECT at a time with a row cap
+and cancellation past it. Its `run()` helper is importable, so a project pack
+written in the Builder can add a purpose-built query tool in a few lines. Editing a seed makes a
 project copy that shadows it; the Builder flags the copy when a newer seed ships,
 and deleting the copy adopts it. *Project* packs are written by administrators in
 the Builder (TOOL PACKS → +), validated in an isolated subprocess on save, stored

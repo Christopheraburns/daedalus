@@ -3,7 +3,7 @@
 The ordered list of what is left to ship. One line per item, ticked when it is
 merged and verified. Feature status and evidence stay in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); per-tool decisions stay in
-[api-catalog/](api-catalog/README.md). Last updated: 2026-11-02.
+[api-catalog/](api-catalog/README.md). Last updated: 2026-12-01.
 
 **Delivery model.** Every tool pack ships in the code as a *seed pack*
 (`services/factory/seedpacks/`). A seed is inert until an administrator enables
@@ -64,10 +64,15 @@ an endpoint or a value from whichever environment we verify in first.
 - [ ] Which Cloudera AI Workbench version they run, for `compatibility.yaml`.
 
 A one-page list of these goes to each environment owner; it is the longest lead
-time in the project.
+time in the project. The sendable form is [ENVIRONMENT_REQUEST.md](ENVIRONMENT_REQUEST.md)
+(2026-11-02), with an 18-row checklist.
 
 ## 3. Platform verification and packaging
 
+- [ ] Runtime image policy for wire-protocol packs: name the small set of client
+  libraries the image carries for services that are not HTTP (Impala and Hive over
+  HiveServer2 need `impyla` and its Thrift transport; Kafka, Kudu and Bolt have
+  their own), so such packs ship without a surprise rebuild. Added 2026-12-01.
 - [ ] Pull the current code on the Workbench project, build the UI, restart the
   Builder and walk through publish, Deploy, Stop, Delete and the seed-pack toggle
   on the real `cloudera-ai` provider (only fakes so far).
@@ -84,6 +89,16 @@ time in the project.
 
 ## 4. Phase 2: tables and catalogue
 
+- [ ] `trino_sql` seed pack (started 2026-12-01, for the Horus demo): read-only SQL
+  over Trino's HTTP statement protocol with httpx only (catalogs, schemas, tables,
+  describe, count, one SELECT with a row cap and cancellation), Basic or JWT, and an
+  importable `run()` helper so project packs written in the Builder build on it.
+- [ ] Data-access protocol pass: a second, short catalogue organised by access
+  protocol rather than product. For each CDP service: its data-access surface,
+  whether it is REST with a spec, HTTP-native without one (Trino), or a wire
+  protocol needing a client library (Impala, Kafka, Kudu, Bolt), and a keep,
+  later or skip decision. Services never catalogued: NiFi, Streams Messaging
+  Manager, Schema Registry, Livy, Hue, Solr, the HBase REST gateway. Added 2026-12-01.
 - [ ] Turn the Standalone Governed Iceberg server (`standalone/`) into a seed pack
   so Impala and Iceberg table tools sit in the same server as the file tools,
   with the same Knox identity and doAs.
@@ -118,6 +133,11 @@ time in the project.
   image.
 
 ## 6. Hardening carried over from the developer plan
+
+The 2026-12-01 review findings, with a fix for each, are a separate list:
+[REVIEW_BURNDOWN.md](REVIEW_BURNDOWN.md). Items below that the review
+repeated stay here as the product work; the review list says which of
+them to do first and how.
 
 - [ ] Production OAuth/OIDC on the public port and per-tool caller authorisation
   (Claude Desktop needs OAuth; Copilot and n8n work with a bearer header).
