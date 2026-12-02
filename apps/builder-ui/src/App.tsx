@@ -136,11 +136,16 @@ export default function App() {
   const api = useCallback(async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
     const scoped = path.startsWith('/servers') || !serverId ? path : `${path}${path.includes('?') ? '&' : '?'}server_id=${encodeURIComponent(serverId)}`;
     const response = await fetch(`/api${scoped}`, { ...options, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...options.headers } });
-    const value = response.status === 204 ? undefined : await response.json();
+    // A proxy or an unhandled server error answers in plain text ("Internal Server Error"), not JSON: show that text.
+    const body = response.status === 204 ? '' : await response.text();
+    let value: any;
+    try { value = body ? JSON.parse(body) : undefined; } catch { value = undefined; }
     if (!response.ok) {
       if (response.status === 401) { sessionStorage.removeItem('factory-token'); setToken(openAdmin ? 'development-open' : ''); setWorkspace(null); }
-      throw new Error(typeof value.detail === 'string' ? value.detail : JSON.stringify(value.detail));
+      const detail = value?.detail;
+      throw new Error(typeof detail === 'string' ? detail : detail !== undefined ? JSON.stringify(detail) : `${response.status} ${body.trim().slice(0, 200) || response.statusText} (see the Builder application's log)`);
     }
+    if (value === undefined && body) throw new Error(`Unexpected response from the Builder: ${body.trim().slice(0, 200)}`);
     return value as T;
   }, [token, serverId]);
 
