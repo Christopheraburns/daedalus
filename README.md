@@ -176,8 +176,11 @@ cluster.
 2. Create an application with the script `postgres_app.py` and start it first.
    It initializes the data directory in project storage (`~/.daedalus/postgres`)
    and writes its current `IP:port` to `~/.daedalus/postgres-host`.
-3. Run the migration command above, then start the Builder and Server
-   applications. They read that file to build their database URL.
+3. Run the migration from a session with `/opt/mcp-factory/venv/bin/python
+   deploy/workbench/migrate.py` (it builds the database URL from that file, as the
+   applications do; `python -m factory.migrate` alone needs `DATABASE_URL`), then
+   start the Builder and Server applications. They read that file to build their
+   database URL.
 
 The pod IP changes whenever the PostgreSQL application restarts, so restart the
 Builder and Server applications after it. Connections are password-protected
