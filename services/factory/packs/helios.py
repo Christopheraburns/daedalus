@@ -17,7 +17,9 @@ Who a query runs as is the connection's identity mode in helios.toml. In `impers
 permissions. In `service` mode every caller's query would run as one service account, so Helios
 refuses it unless FACTORY_PACK_HELIOS_SERVICE_QUERIES=allow says that is intended (a
 demonstration, or a server whose every caller may read everything the service account can).
-Secrets stay in the environment (HELIOS_CONNECTIONS__<NAME>__PASSWORD), never in the file.
+Secrets stay in the environment, never in the file: a connection's password is
+FACTORY_SECRET_HELIOS_<NAME>_PASSWORD (a Daedalus secret, so it reaches every Server a provider
+deploys) or Helios's own HELIOS_CONNECTIONS__<NAME>__PASSWORD, which wins when both are set.
 """
 import json
 import logging
@@ -52,12 +54,24 @@ def service_queries_allowed(environ=None):
     return ((os.environ if environ is None else environ).get(SERVICE_QUERIES) or "").strip().lower() == "allow"
 
 
+SECRET = "FACTORY_SECRET_HELIOS_"
+
+
+def connection_secrets(environ=None):
+    """FACTORY_SECRET_HELIOS_<NAME>_PASSWORD as Helios reads it: HELIOS_CONNECTIONS__<NAME>__PASSWORD."""
+    environ = os.environ if environ is None else environ
+    return {f"HELIOS_CONNECTIONS__{key[len(SECRET):-len('_PASSWORD')]}__PASSWORD": value for key, value in environ.items()
+        if key.startswith(SECRET) and key.endswith("_PASSWORD") and len(key) > len(SECRET) + len("_PASSWORD") and value}
+
+
 def build_stores(environ=None):
     """Helios's stores (registry, published models, engines) from the environment's configuration."""
     from helios_cortex.settings import load_settings
     from helios_serve import Stores
 
     environ = os.environ if environ is None else environ
+    for name, value in connection_secrets(environ).items():
+        os.environ.setdefault(name, value)   # Helios's settings read the process environment
     settings = load_settings(environ.get(PROFILE) or None, environ.get(CONFIG) or None)
     overrides = {}
     if service_queries_allowed(environ):

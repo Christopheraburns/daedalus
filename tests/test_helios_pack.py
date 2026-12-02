@@ -165,6 +165,22 @@ def test_helios_runs_as_the_verified_caller(helios, monkeypatch):
     assert [(c.username, c.token) for c in seen] == [("alice", "t0ken"), ("development", None)]
 
 
+def test_helios_connection_passwords_come_from_daedalus_secrets(helios, monkeypatch):
+    environ = {"FACTORY_SECRET_HELIOS_LAKE_PASSWORD": "pw", "FACTORY_SECRET_HELIOS__PASSWORD": "x", "FACTORY_SECRET_HELIOS_PASSWORD": "x", "FACTORY_SECRET_HELIOS_EMPTY_PASSWORD": "", "FACTORY_SECRET_S3": "k:s"}
+    assert helios.connection_secrets(environ) == {"HELIOS_CONNECTIONS__LAKE__PASSWORD": "pw"}
+    # Helios's own variable wins; the secret fills it in only when it is unset.
+    seen = {}
+    monkeypatch.setattr("helios_cortex.settings.load_settings", lambda profile, config: seen.update(a=os.environ.get("HELIOS_CONNECTIONS__A__PASSWORD"), b=os.environ.get("HELIOS_CONNECTIONS__B__PASSWORD")) or 1 / 0)
+    monkeypatch.setenv("HELIOS_CONNECTIONS__B__PASSWORD", "helios-own")
+    monkeypatch.delenv("HELIOS_CONNECTIONS__A__PASSWORD", raising=False)
+    try:
+        with pytest.raises(ZeroDivisionError):
+            helios.build_stores({"FACTORY_SECRET_HELIOS_A_PASSWORD": "from-daedalus", "FACTORY_SECRET_HELIOS_B_PASSWORD": "ignored"})
+        assert seen == {"a": "from-daedalus", "b": "helios-own"}
+    finally:
+        os.environ.pop("HELIOS_CONNECTIONS__A__PASSWORD", None)
+
+
 def test_helios_configuration_problems_are_the_tools_error(helios, monkeypatch, tmp_path):
     monkeypatch.setenv(helios.CONFIG, str(tmp_path / "missing.toml"))
     status, body = call(TestClient(build_app(bundle_of(["list_models"]), KEY)), "list_models")

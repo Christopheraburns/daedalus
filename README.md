@@ -443,9 +443,10 @@ is listed with no tools and says why.
 | `FACTORY_PACK_HELIOS_PROFILE` | optional Helios settings profile, for example `workbench` (helios-cloudera) |
 | `FACTORY_PACK_HELIOS_SERVICE_QUERIES` | `allow` lets `run_query` run on a connection in `service` identity mode |
 
-Secrets stay in the environment, not in the file: a connection's password is
-`HELIOS_CONNECTIONS__<NAME>__PASSWORD` (the executor passes non-`FACTORY_` variables to
-tool code). The Server must reach the Helios registry and the published models named in
+Secrets stay in the environment, not in the file. A connection's password is the
+Daedalus secret `FACTORY_SECRET_HELIOS_<NAME>_PASSWORD` (it reaches every Server a
+provider deploys), or Helios's own `HELIOS_CONNECTIONS__<NAME>__PASSWORD`, which wins
+when both are set. The Server must reach the Helios registry and the published models named in
 `helios.toml`: the same project disk, or a database and object storage.
 
 **Who a query runs as** is the connection's `identity` in `helios.toml`. With
