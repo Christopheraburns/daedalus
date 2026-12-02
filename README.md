@@ -421,16 +421,13 @@ runs no SQL. Do not put the `trino_sql` seed pack beside it on the same server u
 agents are meant to write their own SQL; it bypasses the model.
 
 **Installing Helios.** The pack needs helios-serve in the Builder's and the Servers'
-Python. Until Helios is on PyPI and in `runtime/requirements.lock`, install it into a
+Python. Helios is on PyPI; until it is in `runtime/requirements.lock`, install it into a
 directory and name the directory in `FACTORY_PACK_SITE` (separated like `PATH`; added
 after the runtime's own packages, so the locked versions win):
 
 ```sh
-R=git+https://github.com/Christopheraburns/helios
 PIP_USER=0 /opt/mcp-factory/venv/bin/python -m pip install --target ~/daedalus-helios \
-    "helios-cortex[trino] @ $R#subdirectory=packages/helios-cortex" \
-    "helios-model @ $R#subdirectory=packages/helios-model" \
-    "helios-serve @ $R#subdirectory=packages/helios-serve"
+    "helios-cortex[trino]==0.3.0" helios-model==0.3.0 helios-serve==0.3.0
 ```
 
 (`PIP_USER=0` because Workbench and the runtime image set pip to `--user`, which
