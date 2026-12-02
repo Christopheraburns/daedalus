@@ -26,7 +26,7 @@ def test_seed_packs_ship_disabled_and_the_catalog_lists_only_what_is_enabled(reg
     assert client.put("/api/packs/nope/enabled", json={"enabled": True}).status_code == 404
     enabled = client.put("/api/packs/webhdfs_admin/enabled", json={"enabled": True})
     assert enabled.status_code == 200 and next(s for s in enabled.json()["seeds"] if s["name"] == "webhdfs_admin")["configured_by"] == "setting"
-    assert names(client) == ["demo", "hdfs", "rest", "s3", "webhdfs_admin"]
+    assert names(client) == ["demo", "hdfs", "helios", "rest", "s3", "webhdfs_admin"]
     info = client.get("/api/packs/webhdfs_admin").json()
     assert info["origin"] == "seed" and info["editable"] and info["enabled"] and len(info["tools"]) == 26 and {t["function"] for t in info["tools"]} >= {"get_content_summary", "set_owner", "create_snapshot", "append", "concat"}
     assert "def get_content_summary" in info["source"]
@@ -124,7 +124,7 @@ def test_an_enabled_seed_serves_tools_and_editing_it_forks_a_project_copy(regist
     forked = client.put("/api/packs/webhdfs_admin", json={"source": packs.seed_source("webhdfs_admin").replace('"files": summary.get("fileCount", 0)', '"files": summary.get("fileCount", 0) + 100')})
     assert forked.status_code == 200, forked.text
     assert forked.json()["origin"] == "project" and forked.json()["forked_from_seed"] and forked.json()["seed_updated"] is False
-    assert names(client) == ["demo", "hdfs", "rest", "s3", "webhdfs_admin"]
+    assert names(client) == ["demo", "hdfs", "helios", "rest", "s3", "webhdfs_admin"]
     seed = next(s for s in client.get("/api/packs/seeds").json()["seeds"] if s["name"] == "webhdfs_admin")
     assert seed["shadowed"] and seed["enabled"]
     assert not client.get("/api/workspace").json()["tools"][0]["tested"]

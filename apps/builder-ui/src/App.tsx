@@ -571,7 +571,7 @@ export default function App() {
     if (editor.kind === 'python') {
       const body: Record<string, unknown> = {};
       // Required inputs get a sample value; optional ones are left to their defaults.
-      for (const p of (packToolOf(editor)?.parameters ?? []).filter(p => p.required)) body[p.name] = p.type === 'boolean' ? true : p.type === 'string' ? (p.name === 'path' ? '/' : 'example') : 1;
+      for (const p of (packToolOf(editor)?.parameters ?? []).filter(p => p.required)) body[p.name] = p.type === 'boolean' ? true : p.type === 'string' ? (p.name === 'path' ? '/' : 'example') : p.type === 'array' ? [] : p.type === 'object' ? {} : 1;
       setArgumentsText(JSON.stringify(Object.keys(body).length ? { body } : {}, null, 2)); setTestOpen(true); setTestResult(null); setConfirmWrite(false);
       return;
     }

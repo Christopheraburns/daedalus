@@ -402,12 +402,71 @@ origin in Policies and set `FACTORY_SECRET_S3=daedalus:daedalus-secret-key` on
 the stack to try it in the playground. Ozone's per-user S3 credentials are the one part that waits for the
 customer environment (question B4).
 
+## Helios semantic models
+
+The built-in `helios` pack serves [Helios](https://github.com/Christopheraburns/helios)'s
+tools, so an agent answers questions from a reviewed semantic model instead of writing
+SQL: `list_models`, `describe_model`, `search_semantics`, `describe`, `compile_query` and
+`run_query` (and `explain_lineage` when a Helios catalog plugin offers lineage). Each tool
+is an entry of Helios's own tool registry, offered with the registry's name, description
+and input schema, so the tools are described once, in Helios.
+
+Two server shapes: drag all the tools onto the canvas for a server that answers
+questions, or leave `run_query` off for a metadata server that finds and compiles but
+runs no SQL. Do not put the `trino_sql` seed pack beside it on the same server unless
+agents are meant to write their own SQL; it bypasses the model.
+
+**Installing Helios.** The pack needs helios-serve in the Builder's and the Servers'
+Python. Until Helios is on PyPI and in `runtime/requirements.lock`, install it into a
+directory and name the directory in `FACTORY_PACK_SITE` (separated like `PATH`; added
+after the runtime's own packages, so the locked versions win):
+
+```sh
+R=git+https://github.com/Christopheraburns/helios
+PIP_USER=0 /opt/mcp-factory/venv/bin/python -m pip install --target ~/daedalus-helios \
+    "helios-cortex[trino] @ $R#subdirectory=packages/helios-cortex" \
+    "helios-model @ $R#subdirectory=packages/helios-model" \
+    "helios-serve @ $R#subdirectory=packages/helios-serve"
+```
+
+(`PIP_USER=0` because Workbench and the runtime image set pip to `--user`, which
+`--target` refuses. Add `helios-cloudera` for Impala and Atlas.) Without Helios the pack
+is listed with no tools and says why.
+
+**Configuration**, on the Builder application and passed on to every Server it deploys
+(all `FACTORY_PACK_*` variables are):
+
+| Variable | Meaning |
+|---|---|
+| `FACTORY_PACK_SITE` | the directory Helios was installed into (above) |
+| `FACTORY_PACK_HELIOS_CONFIG` | the `helios.toml` to read: connections, the registry, where published models are |
+| `FACTORY_PACK_HELIOS_PROFILE` | optional Helios settings profile, for example `workbench` (helios-cloudera) |
+| `FACTORY_PACK_HELIOS_SERVICE_QUERIES` | `allow` lets `run_query` run on a connection in `service` identity mode |
+
+Secrets stay in the environment, not in the file: a connection's password is
+`HELIOS_CONNECTIONS__<NAME>__PASSWORD` (the executor passes non-`FACTORY_` variables to
+tool code). The Server must reach the Helios registry and the published models named in
+`helios.toml`: the same project disk, or a database and object storage.
+
+**Who a query runs as** is the connection's `identity` in `helios.toml`. With
+`impersonate` or `token`, the warehouse runs the query as the caller this server
+verified and enforces their permissions. With `service`, every caller's query would run
+as one service account, so Helios refuses `run_query` (`data_authorization_denied`)
+unless `FACTORY_PACK_HELIOS_SERVICE_QUERIES=allow` says that is intended: a
+demonstration, or a server whose every caller may read whatever the service account can.
+
+Tested in `tests/test_helios_pack.py` on Helios's DuckDB sample, in the runtime image and
+through the gateway; the tests skip in a Python without Helios. Not yet verified against
+Trino or Impala from Daedalus, or in `impersonate` and `token` modes end to end.
+
 ## Python tool packs
 
 Tools that need more than one API call, binary data, or computation are Python
 functions in a *pack* under `services/factory/packs/`. A tool record with
 `kind: python` names the pack and function; the function's typed parameters become
-the MCP input schema and its docstring the description. `GET /api/packs` lists what
+the MCP input schema and its docstring the description. A tool that takes lists or
+objects declares its schema instead (`pack_tool(input_schema=..., description=...)`)
+and receives the validated arguments as keyword arguments. `GET /api/packs` lists what
 is available. The `demo` pack (`echo`, `whoami`, `fetch_json`) exercises the path.
 
 Packs come from three places. *Built-in* packs ship in the runtime image and are

@@ -3,7 +3,7 @@
 The ordered list of what is left to ship. One line per item, ticked when it is
 merged and verified. Feature status and evidence stay in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); per-tool decisions stay in
-[api-catalog/](api-catalog/README.md). Last updated: 2026-12-01.
+[api-catalog/](api-catalog/README.md). Last updated: 2026-12-02.
 
 **Delivery model.** Every tool pack ships in the code as a *seed pack*
 (`services/factory/seedpacks/`). A seed is inert until an administrator enables
@@ -147,6 +147,12 @@ them to do first and how.
 - [ ] Concurrent-writer, response-boundary and audit-event test coverage.
 - [ ] Keyboard and accessibility coverage; browser checks for custom operation
   authoring, edge reconnection and connection editing.
+- [ ] Helios in `runtime/requirements.in` and the lock, once it is on PyPI (the
+  lock needs hashes and wheels); until then `FACTORY_PACK_SITE`. Then
+  `smoke_check.py` imports the pack.
+- [ ] The `helios` pack against a real warehouse: Trino in `service` mode first
+  (Horus), then `impersonate` and `token` with the real identity provider, so
+  Ranger sees the calling user.
 - [ ] SBOM and vulnerability scan of the deployed image.
 - [ ] Native review of the Korean UI wording.
 - [ ] Fix the pre-existing browser test "drag an operation, search tools, and
@@ -162,6 +168,9 @@ Kept here so the list above reads as what is left, not what was done.
 - Multi-server workspaces, deployment records, Stop and Delete, default
   workspace emptying.
 - Python tool packs and the executor; `hdfs`, `s3`, `rest`, `demo` built-ins.
+- The `helios` built-in pack (2026-12-02): Helios's tool registry served as pack
+  tools, with declared input schemas (`pack_tool(input_schema=)`), pack sites
+  (`FACTORY_PACK_SITE`) and `FACTORY_PACK_*` passed to deployed Servers.
 - Packs in the registry; seed packs with enablement and forking.
 - Connection protocols and probes; federated MCP connections; individual MCP
   tools; export and import.

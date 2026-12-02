@@ -155,7 +155,7 @@ def compile_bundle(tools, connections, allowed, resolver=None, pack_sources=None
         names.add(spec["name"])
         python_tools.append({"name": spec["name"], "description": spec["description"], "pack": spec["pack"], "function": spec["function"],
             "connection_id": spec.get("connection_id"), "config": spec.get("config", {}), "effect": spec["effect"],
-            "input_schema": packs.input_schema(resolver(spec["pack"], spec["function"])["parameters"])})
+            "input_schema": packs.tool_input_schema(resolver(spec["pack"], spec["function"]))})
     for tool in (t for t in enabled if t["spec"].get("kind") == "mcp"):
         spec = tool["spec"]
         validate_tool(spec, connections[spec["connection_id"]], allowed)

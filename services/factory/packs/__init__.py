@@ -2,7 +2,8 @@
 
 A pack is a module. Each tool is a function whose first parameter is a
 ToolContext; the remaining typed parameters become the MCP input schema and the
-docstring becomes the tool description shown to agents.
+docstring becomes the tool description shown to agents. A tool whose arguments are
+not all scalars (lists, objects) declares its schema instead: `pack_tool(input_schema=...)`.
 
 Three origins exist. *Built-in* packs live in this package and ship with the
 runtime image. *Seed* packs ship in the code too (factory/seedpacks) but are inert
@@ -33,6 +34,7 @@ import httpx
 PACK_NAME = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 PARAMETER_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
 MAX_SOURCE = 64 * 1024
+MAX_INPUT_SCHEMA = 20000   # as for an upstream MCP tool (compiler.validate_mcp_tool)
 TEMPLATE = '''"""Describe what this pack is for; it appears in the Builder palette."""
 from factory.packs import ToolContext, pack_tool
 
@@ -43,6 +45,24 @@ def hello(ctx: ToolContext, name: str) -> dict:
     return {"greeting": f"Hello, {name}", "user": ctx.caller.username}
 '''
 SEED_DIR = Path(__file__).resolve().parents[1] / "seedpacks"
+
+
+def add_pack_sites(environ=None):
+    """FACTORY_PACK_SITE: directories of extra Python packages for packs (`pip install --target DIR`),
+    separated like PATH. They are appended to sys.path, so the runtime's own locked packages win, and
+    their entry points are found. This is how a library a pack needs but the runtime image does not
+    ship (Helios, before it is in the lock) reaches the Builder and the executor."""
+    import site
+
+    added = []
+    for directory in ((os.environ if environ is None else environ).get("FACTORY_PACK_SITE") or "").split(os.pathsep):
+        if directory and Path(directory).is_dir() and directory not in sys.path:
+            site.addsitedir(directory)
+            added.append(directory)
+    return added
+
+
+add_pack_sites()
 
 
 @dataclass(frozen=True)
@@ -70,9 +90,25 @@ class ToolContext:
         return httpx.Client(base_url=self.connection["base_url"].rstrip("/"), headers=headers, params=params, auth=signer, timeout=timeout, trust_env=False, follow_redirects=False)
 
 
-def pack_tool(effect="read", requires_connection=False, hidden=False):
+def check_input_schema(name, schema):
+    """A declared input schema: a JSON Schema object whose properties are the tool's arguments."""
+    if not isinstance(schema, dict) or schema.get("type") != "object" or not isinstance(schema.get("properties", {}), dict):
+        raise TypeError(f"{name}: input_schema must be a JSON Schema of type object with properties")
+    if not set(schema.get("required", [])) <= set(schema.get("properties", {})):
+        raise TypeError(f"{name}: input_schema requires a property it does not define")
+    if len(json.dumps(schema)) > MAX_INPUT_SCHEMA:
+        raise TypeError(f"{name}: input_schema exceeds {MAX_INPUT_SCHEMA} characters")
+
+
+def pack_tool(effect="read", requires_connection=False, hidden=False, input_schema=None, description=None):
     """Mark a function as a tool. A hidden tool is not offered in the palette; packs use it for
-    `probe(ctx)`, the connection check the Builder runs when a connection is saved."""
+    `probe(ctx)`, the connection check the Builder runs when a connection is saved.
+
+    By default the input schema comes from the signature, whose parameters must be scalars.
+    A tool that takes lists or objects passes `input_schema` (a JSON Schema object; keep to what
+    OpenAPI 3.0 also accepts, since the executor publishes it to the gateway as OpenAPI) and
+    receives the validated arguments as keyword arguments. `description` replaces the docstring
+    as the text agents read, for tools made in a loop."""
     if effect not in {"read", "write"}:
         raise ValueError("effect must be read or write")
 
@@ -80,12 +116,17 @@ def pack_tool(effect="read", requires_connection=False, hidden=False):
         parameters = list(inspect.signature(function).parameters.values())
         if not parameters or parameters[0].name != "ctx":
             raise TypeError(f"{function.__name__}: the first parameter must be ctx")
-        for parameter in parameters[1:]:
-            if parameter.annotation not in PARAMETER_TYPES or parameter.kind != parameter.POSITIONAL_OR_KEYWORD:
-                raise TypeError(f"{function.__name__}: parameter {parameter.name} must be a str, int, float or bool")
-        if not (function.__doc__ or "").strip():
+        if input_schema is not None:
+            check_input_schema(function.__name__, input_schema)
+        else:
+            for parameter in parameters[1:]:
+                if parameter.annotation not in PARAMETER_TYPES or parameter.kind != parameter.POSITIONAL_OR_KEYWORD:
+                    raise TypeError(f"{function.__name__}: parameter {parameter.name} must be a str, int, float or bool (or declare input_schema)")
+        if not (description or function.__doc__ or "").strip():
             raise TypeError(f"{function.__name__}: add a docstring; it becomes the tool description")
         function.daedalus = {"effect": effect, "requires_connection": requires_connection, "hidden": hidden}
+        function.daedalus_schema = input_schema
+        function.daedalus_description = inspect.cleandoc(description) if description else None
         return function
     return register
 
@@ -162,9 +203,26 @@ PROTOCOLS = ("rest", "webhdfs", "s3")
 
 
 def describe(function, protocol="rest"):
-    parameters = [{"name": p.name, "type": PARAMETER_TYPES[p.annotation], "required": p.default is p.empty}
-        for p in list(inspect.signature(function).parameters.values())[1:]]
-    return {"function": function.__name__, "description": inspect.getdoc(function), "parameters": parameters, "source": inspect.getsource(function), "protocol": protocol, **function.daedalus}
+    """What the Builder shows for a tool. `parameters` lists the arguments by name and JSON type;
+    `input_schema` is present only when the tool declared one (it then decides, not `parameters`)."""
+    declared = getattr(function, "daedalus_schema", None)
+    if declared is not None:
+        required = set(declared.get("required", []))
+        parameters = [{"name": name, "type": schema.get("type", "object") if isinstance(schema, dict) else "object", "required": name in required}
+            for name, schema in declared.get("properties", {}).items()]
+    else:
+        parameters = [{"name": p.name, "type": PARAMETER_TYPES[p.annotation], "required": p.default is p.empty}
+            for p in list(inspect.signature(function).parameters.values())[1:]]
+    described = {"function": function.__name__, "description": getattr(function, "daedalus_description", None) or inspect.getdoc(function),
+        "parameters": parameters, "source": inspect.getsource(function), "protocol": protocol, **function.daedalus}
+    if declared is not None:
+        described["input_schema"] = declared
+    return described
+
+
+def tool_input_schema(info):
+    """The input schema of a described tool: the one it declared, else from its scalar parameters."""
+    return info.get("input_schema") or input_schema(info["parameters"])
 
 
 def describe_module(module):

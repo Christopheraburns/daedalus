@@ -22,9 +22,10 @@ SERVER_PORT = 8081
 
 
 def server_environment(document, environ=None):
-    """Environment for a Server the provider starts: the Builder's registry, tokens and secrets, plus the document's own."""
+    """Environment for a Server the provider starts: the Builder's registry, tokens, secrets and pack settings
+    (FACTORY_PACK_*, which the executor hands to tool code), plus the document's own."""
     environ = os.environ if environ is None else environ
-    environment = {key: value for key, value in environ.items() if key in PASS_THROUGH or key.startswith("FACTORY_SECRET_")}
+    environment = {key: value for key, value in environ.items() if key in PASS_THROUGH or key.startswith(("FACTORY_SECRET_", "FACTORY_PACK_"))}
     environment.update(document["environment"])
     environment.setdefault("FACTORY_GATEWAY_BIND", "0.0.0.0")
     environment["FACTORY_GATEWAY_PORT"] = str(SERVER_PORT)
