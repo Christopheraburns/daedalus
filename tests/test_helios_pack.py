@@ -79,13 +79,19 @@ def test_pack_settings_reach_a_deployed_server_and_pack_sites_are_added(tmp_path
     try:
         assert packs.add_pack_sites({"FACTORY_PACK_SITE": os.pathsep.join([str(site), str(tmp_path / "missing")])}) == [str(site)]
         assert sys.path[-1] == str(site) and packs.add_pack_sites({"FACTORY_PACK_SITE": str(site)}) == []
-    finally:
         sys.path.remove(str(site))
+        # ~ and $HOME are expanded (Workbench passes them through literally), and quotes are dropped.
+        os.environ["FACTORY_TEST_HOME"] = str(tmp_path)
+        assert packs.add_pack_sites({"FACTORY_PACK_SITE": ' "$FACTORY_TEST_HOME/site" '}) == [str(site)]
+    finally:
+        os.environ.pop("FACTORY_TEST_HOME", None)
+        if str(site) in sys.path:
+            sys.path.remove(str(site))
 
 
 def test_the_helios_pack_is_listed_without_helios(tmp_path):
     # In a Python without Helios the pack imports, offers no tools and says why.
-    code = "import sys; sys.modules['helios_serve'] = None\nfrom factory import packs\ninfo = packs.builtin_info('helios')\nprint(len(info['tools']), 'Not available here' in info['description'], 'not installed' in (info['error'] or ''))"
+    code = "import sys; sys.modules['helios_serve'] = None\nfrom factory import packs\ninfo = packs.builtin_info('helios')\nprint(len(info['tools']), 'Not available here' in info['description'], 'FACTORY_PACK_SITE' in (info['error'] or ''))"
     env = {k: v for k, v in os.environ.items() if k != "FACTORY_PACK_SITE"}
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True).stdout.split() == ["0", "True", "True"]
 

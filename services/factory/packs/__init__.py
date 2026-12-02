@@ -55,7 +55,9 @@ def add_pack_sites(environ=None):
     import site
 
     added = []
-    for directory in ((os.environ if environ is None else environ).get("FACTORY_PACK_SITE") or "").split(os.pathsep):
+    for entry in ((os.environ if environ is None else environ).get("FACTORY_PACK_SITE") or "").split(os.pathsep):
+        # Workbench does not expand ~ or $HOME in a variable's value, so do it here; stray quotes and spaces go too.
+        directory = os.path.expandvars(os.path.expanduser(entry.strip().strip("'\""))) if entry.strip() else ""
         if directory and Path(directory).is_dir() and directory not in sys.path:
             site.addsitedir(directory)
             added.append(directory)

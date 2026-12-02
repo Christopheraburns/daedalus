@@ -124,7 +124,10 @@ def _register():
     try:
         from helios_serve import load_registry
     except ImportError as exc:
-        UNAVAILABLE = f"Helios is not installed in this Python ({exc.name or exc}); install helios-serve to use this pack"
+        site = os.environ.get("FACTORY_PACK_SITE")
+        where = (f"FACTORY_PACK_SITE is {site!r}; is helios-serve installed there, and was this application restarted after setting it?"
+            if site else "set FACTORY_PACK_SITE to the directory Helios was installed into (pip install --target), then restart")
+        UNAVAILABLE = f"Helios is not installed in this Python ({exc.name or exc}): {where}"
         return
     try:
         registry = load_registry()
