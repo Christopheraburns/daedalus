@@ -365,6 +365,28 @@ def create_app(settings=None):
         return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{slug}.daedalus.json"'})
 
     # Importing creates connections, origins and project pack code, all administrator actions.
+    @app.patch("/api/servers/{id}")
+    def rename_server(id: str, spec: ServerSpec, if_match: str | None = Header(default=None), role=Depends(require("author"))):
+        """Rename an MCP server before its first deployment. A deployed server keeps its name: providers derive
+        the application, container or Deployment name from it (Workbench also ties the subdomain to it)."""
+        name = spec.name.strip()
+        if not name:
+            raise HTTPException(422, "Enter a server name")
+        with sessions.begin() as session:
+            server = session.scalar(select(Server).where(Server.id == id).with_for_update())
+            if server is None:
+                raise HTTPException(404, "Record not found")
+            revision(server.revision, if_match)
+            deployment = session.scalar(select(Deployment).where(Deployment.server_id == id))
+            # Nothing deployed yet: never deployed, or the manual provider's manifest only (ready_to_deploy).
+            if deployment is not None and (deployment.application_id or deployment.status not in ("not_deployed", "ready_to_deploy")):
+                raise HTTPException(409, "A deployed server keeps its name; its application is named after it")
+            if name != server.name:
+                audit(session, role, "server.rename", id, previous=server.name, name=name)
+                server.name = name
+                server.revision += 1
+            return {"id": server.id, "name": server.name, "revision": server.revision}
+
     @app.post("/api/servers/import", status_code=201)
     def import_server(request: ServerImport, role=Depends(require())):
         from .portability import import_server as load
