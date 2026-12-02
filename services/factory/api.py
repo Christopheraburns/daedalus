@@ -1,6 +1,7 @@
 import hmac
 import ipaddress
 import json
+from pathlib import Path
 import re
 import socket
 import threading
@@ -26,6 +27,16 @@ from .gateway import candidate, rpc
 from .settings import MODERN, ROOT, SERVER_ID, Settings
 
 STOPPED = {"stopped", "failed", "not_deployed", "ready_to_deploy"}  # deployment states in which nothing serves the server
+
+
+class BuiltUI(StaticFiles):
+    """Static files from the UI build that answer 404 until the build exists (Starlette raises instead)."""
+
+    async def __call__(self, scope, receive, send):
+        if not Path(self.directory).is_dir():
+            await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def create_app(settings=None):
@@ -960,11 +971,12 @@ def create_app(settings=None):
             targets = {server_id} | set(session.scalars(select(Tool.id).where(Tool.server_id == server_id))) | set(session.scalars(select(Connection.id).where(Connection.server_id == server_id))) | set(session.scalars(select(Release.id).where(Release.server_id == server_id)))
             return [{"id": a.id, "actor": a.actor, "action": a.action, "target_id": a.target_id, "details": a.details, "created_at": a.created_at.isoformat()} for a in session.scalars(select(Audit).where(Audit.target_id.in_(targets)).order_by(Audit.created_at.desc()).limit(100))]
 
-    if (settings.ui_dir / "assets").exists():
-        app.mount("/assets", StaticFiles(directory=settings.ui_dir / "assets"), name="assets")
-    if (settings.ui_dir / "help").exists():
-        # In-app help pages shipped with the UI build (apps/builder-ui/public/help).
-        app.mount("/help", StaticFiles(directory=settings.ui_dir / "help", html=True), name="help")
+    # Mounted whether or not the UI is built yet: a UI built after the Builder started is served without
+    # a restart (before, index.html was found per request but /assets was mounted only if it existed at
+    # startup, so its scripts 404'd and the page stayed blank).
+    app.mount("/assets", BuiltUI(directory=settings.ui_dir / "assets", check_dir=False), name="assets")
+    # In-app help pages shipped with the UI build (apps/builder-ui/public/help).
+    app.mount("/help", BuiltUI(directory=settings.ui_dir / "help", html=True, check_dir=False), name="help")
 
     @app.get("/favicon.svg")
     def favicon():
