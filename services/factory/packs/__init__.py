@@ -287,7 +287,10 @@ def builtin_info(name):
     if name not in builtin_names():
         raise ValueError(f"Unknown tool pack: {name}")
     module = load(name)
-    return {"name": name, "origin": "builtin", "editable": False, "error": None, "source": inspect.getsource(module), **describe_module(module)}
+    # A built-in pack that cannot work here (helios, without Helios installed) says why in UNAVAILABLE;
+    # the Builder shows it as the pack's error instead of hiding a pack with no tools.
+    return {"name": name, "origin": "builtin", "editable": False, "error": getattr(module, "UNAVAILABLE", None),
+        "source": inspect.getsource(module), **describe_module(module)}
 
 
 def builtin_tool_info(pack, function):

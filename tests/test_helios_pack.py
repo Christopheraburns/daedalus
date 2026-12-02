@@ -85,9 +85,9 @@ def test_pack_settings_reach_a_deployed_server_and_pack_sites_are_added(tmp_path
 
 def test_the_helios_pack_is_listed_without_helios(tmp_path):
     # In a Python without Helios the pack imports, offers no tools and says why.
-    code = "import sys; sys.modules['helios_serve'] = None\nfrom factory import packs\ninfo = packs.builtin_info('helios')\nprint(len(info['tools']), 'Not available here' in info['description'])"
+    code = "import sys; sys.modules['helios_serve'] = None\nfrom factory import packs\ninfo = packs.builtin_info('helios')\nprint(len(info['tools']), 'Not available here' in info['description'], 'not installed' in (info['error'] or ''))"
     env = {k: v for k, v in os.environ.items() if k != "FACTORY_PACK_SITE"}
-    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True).stdout.split() == ["0", "True"]
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True).stdout.split() == ["0", "True", "True"]
 
 
 @pytest.fixture(scope="module")
@@ -124,7 +124,7 @@ def test_helios_tools_come_from_helios_registry(helios):
     registry = load_registry()
     info = packs.builtin_info("helios")
     assert sorted(t["function"] for t in info["tools"]) == sorted(registry) and set(TOOLS) <= set(registry)
-    assert info["probe"] is None and all(t["effect"] == "read" and not t["requires_connection"] for t in info["tools"])
+    assert info["error"] is None and info["probe"] is None and all(t["effect"] == "read" and not t["requires_connection"] for t in info["tools"])
     run = packs.builtin_tool_info("helios", "run_query")
     assert run["input_schema"] == registry["run_query"].input_schema and run["description"] == registry["run_query"].description
     assert {"name": "metrics", "type": "array", "required": True} in run["parameters"]
