@@ -47,7 +47,7 @@ previous published snapshot while keeping the current drafts.
 
 Backend source and UI source are mounted into Docker with reload enabled.
 PostgreSQL data survives `docker compose down` and subsequent startup.
-`docker compose down -v` deletes the local database and dependency volumes.
+`docker compose down -v` deletes the local database, dependency and S3 data volumes.
 After changing frontend dependencies, run `docker compose exec ui npm ci`.
 
 ```sh
@@ -399,7 +399,11 @@ Locally, `docker compose up -d s3` starts a SeaweedFS S3 gateway
 (`http://s3:8333`, access key `daedalus`, secret `daedalus-secret-key` from
 `tests/s3-identities.json`) that verifies signatures as Ozone does; approve its
 origin in Policies and set `FACTORY_SECRET_S3=daedalus:daedalus-secret-key` on
-the stack to try it in the playground. Ozone's per-user S3 credentials are the one part that waits for the
+the stack to try it in the playground. Its objects live in the named `s3-data`
+volume with preallocation off and volumes capped at 256 MB x 8; before 2026-12-01
+the service had no named volume and SeaweedFS preallocated 1 GB per volume file,
+so every recreated container left an 8 GB orphan behind (`docker volume ls -f
+dangling=true` shows them; `docker volume prune` removes anonymous ones). Ozone's per-user S3 credentials are the one part that waits for the
 customer environment (question B4).
 
 ## Helios semantic models

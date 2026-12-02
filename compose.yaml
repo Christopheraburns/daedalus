@@ -102,12 +102,16 @@ services:
 
   # S3-compatible object store for the s3 pack's tests and playground. SeaweedFS verifies SigV4
   # signatures like the Ozone S3 Gateway does; MinIO no longer publishes pullable images.
+  # Its data lives in the named volume below: without one, every recreation of the container left an
+  # anonymous volume behind, and SeaweedFS preallocates 1 GB per volume file (up to 8), so each orphan
+  # cost 8 GB of disk. Preallocation is off and volumes are capped at 256 MB x 8 for the same reason.
   s3:
     image: chrislusf/seaweedfs:3.90
     platform: linux/amd64
-    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-ip.bind=0.0.0.0"]
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-ip.bind=0.0.0.0", "-master.volumePreallocate=false", "-master.volumeSizeLimitMB=256", "-volume.max=8"]
     volumes:
       - ./tests/s3-identities.json:/etc/seaweedfs/s3.json:ro
+      - s3-data:/data
 
   ui:
     build:
@@ -131,3 +135,4 @@ services:
 volumes:
   registry:
   ui-dependencies:
+  s3-data:
