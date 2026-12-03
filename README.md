@@ -231,7 +231,11 @@ The Builder's **Deploy** panel uses the provider chosen by `FACTORY_DEPLOYMENT_P
   `FACTORY_CAI_MEMORY`. Set `FACTORY_CAI_BYPASS_AUTH=true` when MCP clients
   authenticate with a Knox JWT instead of a Workbench login. The deployed
   application pins `FACTORY_DEPLOYED_RELEASE_ID`; deploy again to roll a newer
-  release out. The provider is tested against a fake of the API and still needs
+  release out. Deploy, Stop and Delete act only on applications whose script is the
+  Server launcher (`mcp_server_app.py` or `launch_server.py`): an application found by
+  `FACTORY_SERVER_ID` or by name that runs anything else, such as the Builder, is
+  refused with its name, never updated or restarted. So do not set `FACTORY_SERVER_ID`
+  on the Builder. The provider is tested against a fake of the API and still needs
   verification on the target Workbench release.
 - `cloudera-bridge` sends a versioned request to
   `FACTORY_CLOUDERA_API_BASE_URL/v1/daedalus/applications`, a customer-supplied

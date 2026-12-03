@@ -40,8 +40,8 @@ def manifest(server_id, release_id, server_name, settings, name=None):
     environment = {"FACTORY_SERVER_ID": server_id, "FACTORY_DEPLOYED_RELEASE_ID": release_id}
     if settings.cai_domain:
         environment["FACTORY_PUBLIC_MCP_URL"] = f"https://{subdomain(name)}.{settings.cai_domain}/mcp"
-    return {"name": name, "kind": "daedalus-mcp-server", "server_id": server_id, "release_id": release_id, "subdomain": subdomain(name),
-        "image": settings.server_image, "runtime_image": settings.cai_runtime_identifier, "entrypoint": server_script(settings), "environment": environment}
+    return {"name": name, "kind": "daedalus-mcp-server", "server_id": server_id, "server_name": server_name, "release_id": release_id,
+        "subdomain": subdomain(name), "image": settings.server_image, "runtime_image": settings.cai_runtime_identifier, "entrypoint": server_script(settings), "environment": environment}
 
 
 def provider(settings, name=None):

@@ -272,3 +272,54 @@ def test_deleting_a_deployed_server_deletes_its_workbench_application(registry, 
     assert created["application_id"] in workbench.applications, created
     assert client.delete(f"/api/servers/{kept['id']}", headers={"If-Match": str(revision())}).status_code == 204
     assert created["application_id"] not in workbench.applications
+
+
+def builder_application(**environment):
+    """The Builder's own Workbench application, as it sits in the same project."""
+    return {"id": "builder-1", "name": "daedalus-builder", "subdomain": "daedalus-builder", "status": "APPLICATION_RUNNING",
+        "script": "daedalus/app.py", "environment": json.dumps({"FACTORY_PG_PASSWORD": "kept", **environment})}
+
+
+def test_deploy_never_takes_over_the_builder_by_its_server_id(registry, workbench):
+    """FACTORY_SERVER_ID on the Builder (or any non-Server application) must not make Deploy rewrite and restart it."""
+    _, sessions, _ = registry
+    client = builder(registry)
+    workbench.applications["builder-1"] = builder_application(FACTORY_SERVER_ID=SERVER_ID)
+    before = json.dumps(workbench.applications["builder-1"], sort_keys=True)
+    activate_release(sessions)
+    result = client.post("/api/deployments", json={"revision": client.get("/api/workspace").json()["server"]["revision"], "application_name": "horus-mcp"}).json()
+    assert result["status"] == "failed" and "daedalus-builder" in result["message"] and "remove that variable" in result["message"]
+    assert json.dumps(workbench.applications["builder-1"], sort_keys=True) == before
+    assert not any(path.endswith(("builder-1:restart", "builder-1")) and method in ("POST", "PATCH") for method, path, _ in workbench.calls)
+
+
+def test_deploy_never_takes_over_the_builder_by_its_name(registry, workbench):
+    _, sessions, _ = registry
+    client = builder(registry)
+    workbench.applications["builder-1"] = builder_application()
+    activate_release(sessions)
+    result = client.post("/api/deployments", json={"revision": client.get("/api/workspace").json()["server"]["revision"], "application_name": "daedalus-builder"}).json()
+    assert result["status"] == "failed" and "choose another application name" in result["message"]
+    assert workbench.applications["builder-1"]["script"] == "daedalus/app.py" and list(workbench.applications) == ["builder-1"]
+
+
+def test_a_record_pointing_at_the_builder_is_not_followed_stopped_or_deleted(registry, workbench):
+    """After a mistaken adoption the deployment record holds the Builder's ID: Deploy creates a real Server
+    instead, and Stop and Delete refuse to act on the Builder."""
+    _, sessions, _ = registry
+    client = builder(registry)
+    workbench.applications["builder-1"] = builder_application()
+    activate_release(sessions)
+    with sessions.begin() as session:
+        from factory.db import Deployment
+        from sqlalchemy import select
+        record = session.scalar(select(Deployment).where(Deployment.server_id == SERVER_ID))
+        record.provider, record.application_id, record.application_name, record.status = "cloudera-ai", "builder-1", "daedalus-builder", "running"
+    rev = lambda: client.get("/api/workspace").json()["server"]["revision"]
+    for action in ("stop", "delete"):
+        refused = client.post(f"/api/deployments/{action}", json={"revision": rev()})
+        assert refused.status_code == 409 and "not the Daedalus Server" in refused.json()["detail"], refused.text
+    assert workbench.applications["builder-1"]["status"] == "APPLICATION_RUNNING"
+    created = client.post("/api/deployments", json={"revision": rev()}).json()
+    assert created["application_id"] == "app-1" and workbench.applications["builder-1"]["script"] == "daedalus/app.py", created["message"]
+    assert created["application_name"] == workbench.applications["app-1"]["name"] != "daedalus-builder"

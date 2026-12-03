@@ -980,7 +980,10 @@ def create_app(settings=None):
         with sessions.begin() as session:
             server = server_lock(session, server_id); revision(server.revision, str(request.revision))
             deployment = session.scalar(select(Deployment).where(Deployment.server_id == server_id).with_for_update())
-            result = apply_action(action, deployment_json(deployment), settings)
+            try:
+                result = apply_action(action, deployment_json(deployment), settings)
+            except ValueError as exc:   # the provider refused, or its platform answered with an error
+                raise HTTPException(409, str(exc))
             deployment.status = result["status"]; deployment.message = result.get("message"); deployment.metrics = result.get("metrics", deployment.metrics)
             if result["status"] == "running": deployment.deployed_release_id = deployment.desired_release_id
             deployment.revision += 1; audit(session, role, "deployment." + action, deployment.id)

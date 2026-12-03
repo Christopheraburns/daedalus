@@ -10,45 +10,30 @@ import os
 import httpx
 
 from . import Provider
-from ..deployment import subdomain
+from ..deployment import application_name, subdomain
 
 TRANSPORT = None  # tests inject an httpx.MockTransport here
 STATUS = {"APPLICATION_RUNNING": "running", "APPLICATION_STARTING": "provisioning", "APPLICATION_STOPPING": "stopping",
     "APPLICATION_STOPPED": "stopped", "APPLICATION_FAILED": "failed", "APPLICATION_UNKNOWN": "unknown"}
 
 
-def application_name(server_name, server_id):
-    safe = "".join(c.lower() if c.isalnum() else "-" for c in server_name).strip("-")[:56] or "mcp-server"
-    return f"{safe}-{server_id.split('-')[0]}"
+SERVER_SCRIPTS = ("mcp_server_app.py", "launch_server.py")
 
 
-def subdomain(name):
-    # Subdomains are DNS labels: lowercase alphanumerics and hyphens, no leading/trailing hyphen.
-    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", name.lower())).strip("-")[:63]
+def is_server_application(application, settings=None):
+    """Whether a Workbench application runs a Daedalus Server (its script is the Server launcher).
+    Deploy, Stop and Delete act only on such applications: the Builder, the project's PostgreSQL
+    and anything else in the project are never changed, whatever their name or variables."""
+    script = (application.get("script") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    allowed = set(SERVER_SCRIPTS)
+    if settings is not None and getattr(settings, "cai_script", None):
+        allowed.add(settings.cai_script.replace("\\", "/").rsplit("/", 1)[-1])
+    return script in allowed
 
 
-def server_script(settings):
-    """mcp_server_app.py as a path from the Workbench project root (FACTORY_CAI_HOME), wherever the repository sits."""
-    if settings.cai_script:
-        return settings.cai_script
-    script = (Path(__file__).resolve().parents[2] / "mcp_server_app.py")
-    try:
-        return script.relative_to(Path(settings.cai_home or Path.home()).resolve()).as_posix()
-    except ValueError:
-        return "mcp_server_app.py"
-
-
-def valid_application_name(name):
-    return bool(re.fullmatch(r"[a-z][a-z0-9-]{1,61}[a-z0-9]", name or ""))
-
-
-def manifest(server_id, release_id, server_name, settings, name=None):
-    name = name or application_name(server_name, server_id)
-    environment = {"FACTORY_SERVER_ID": server_id, "FACTORY_DEPLOYED_RELEASE_ID": release_id}
-    if settings.cai_domain:
-        environment["FACTORY_PUBLIC_MCP_URL"] = f"https://{subdomain(name)}.{settings.cai_domain}/mcp"
-    return {"name": name, "kind": "daedalus-mcp-server", "server_id": server_id, "release_id": release_id, "subdomain": subdomain(name),
-        "runtime_image": settings.cai_runtime_identifier, "entrypoint": server_script(settings), "environment": environment}
+def not_a_server(application, why):
+    return ValueError(f"The Workbench application {application.get('name') or application.get('id')!r} runs "
+        f"{application.get('script') or 'another script'!r}, not the Daedalus Server, so Deploy will not change it. {why}")
 
 
 class ClouderaAI:
@@ -117,7 +102,26 @@ class ClouderaAI:
         Server may run per MCP server, so an application found by its FACTORY_SERVER_ID is adopted rather than
         duplicated, keeping its name, subdomain and any variables someone added to it."""
         document = {**document, "runtime_image": self.runtime_identifier()}
-        existing = (self.get_application(application_id) if application_id else None) or self.serving(document["server_id"]) or self.find(document["name"])
+        known = self.get_application(application_id) if application_id else None
+        if known is not None and not is_server_application(known, self.settings):
+            # The record points at something else (an earlier mistaken adoption) and may carry its name too:
+            # forget both and deploy under this server's own name.
+            if document["name"] == known.get("name"):
+                name = application_name(document.get("server_name") or "mcp-server", document["server_id"])
+                environment = dict(document["environment"])
+                if "FACTORY_PUBLIC_MCP_URL" in environment and self.settings.cai_domain:
+                    environment["FACTORY_PUBLIC_MCP_URL"] = f"https://{subdomain(name)}.{self.settings.cai_domain}/mcp"
+                document = {**document, "name": name, "subdomain": subdomain(name), "environment": environment}
+            known = None
+        existing = known
+        if existing is None:
+            existing = self.serving(document["server_id"])
+            if existing is not None and not is_server_application(existing, self.settings):
+                raise not_a_server(existing, f"It has FACTORY_SERVER_ID={document['server_id']}: remove that variable from it, then deploy again")
+        if existing is None:
+            existing = self.find(document["name"])
+            if existing is not None and not is_server_application(existing, self.settings):
+                raise not_a_server(existing, "It has the name this deploy would use: choose another application name")
         if existing:
             adopted = existing.get("id") != application_id and existing.get("name") != document["name"]
             document = {**document, "name": existing.get("name") or document["name"], "subdomain": existing.get("subdomain") or document["subdomain"],
@@ -134,11 +138,20 @@ class ClouderaAI:
     def status(self, application_id):
         return self.request("GET", f"/{application_id}")
 
+    def server_application(self, application_id, action):
+        application = self.get_application(application_id)
+        if application is not None and not is_server_application(application, self.settings):
+            raise ValueError(f"The recorded Workbench application {application.get('name') or application_id!r} runs "
+                f"{application.get('script') or 'another script'!r}, not the Daedalus Server; {action} it in Workbench if that is meant")
+        return application
+
     def stop(self, application_id):
-        self.request("POST", f"/{application_id}:stop", json={})
+        if self.server_application(application_id, "stop") is not None:
+            self.request("POST", f"/{application_id}:stop", json={})
 
     def delete(self, application_id):
-        self.request("DELETE", f"/{application_id}")
+        if self.server_application(application_id, "delete") is not None:
+            self.request("DELETE", f"/{application_id}")
 
 
 def environment_of(application):
