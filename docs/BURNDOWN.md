@@ -170,6 +170,8 @@ Kept here so the list above reads as what is left, not what was done.
 - Python tool packs and the executor; `hdfs`, `s3`, `rest`, `demo` built-ins.
 - Renaming a server until its first deployment (2026-12-02): `PATCH /api/servers/{id}`
   and **Rename** beside the server picker.
+- Readable tool playground results (2026-12-02): JSON that MCP returns as text is
+  decoded and indented, and an error shows as plain text, not an escaped string.
 - The `helios` built-in pack (2026-12-02): Helios's tool registry served as pack
   tools, with declared input schemas (`pack_tool(input_schema=)`), pack sites
   (`FACTORY_PACK_SITE`) and `FACTORY_PACK_*` passed to deployed Servers.
