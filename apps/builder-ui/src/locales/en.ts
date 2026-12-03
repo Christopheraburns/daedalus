@@ -346,6 +346,7 @@ export const en = {
   show_building_blocks: "Show building blocks",
   show_inspector: "Show inspector",
   close_playground: "Close playground",
+  resize_playground: "Drag to resize the playground; double-click for the default height",
   collapse_inspector: "Collapse inspector",
   explain_when_and_how_to_use: "Explain when and how to use this tool…",
   add_parameter: "Add parameter",

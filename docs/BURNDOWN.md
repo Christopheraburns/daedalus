@@ -172,6 +172,8 @@ Kept here so the list above reads as what is left, not what was done.
   and **Rename** beside the server picker.
 - Readable tool playground results (2026-12-02): JSON that MCP returns as text is
   decoded and indented, and an error shows as plain text, not an escaped string.
+- Resizable tool playground (2026-12-02): drag its top edge up to all but a strip of the
+  canvas (arrow keys too; double-click for the default height); the size is remembered.
 - The `helios` built-in pack (2026-12-02): Helios's tool registry served as pack
   tools, with declared input schemas (`pack_tool(input_schema=)`), pack sites
   (`FACTORY_PACK_SITE`) and `FACTORY_PACK_*` passed to deployed Servers.

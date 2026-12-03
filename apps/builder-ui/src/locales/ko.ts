@@ -350,6 +350,7 @@ export const ko: Record<Key, string> = {
   show_building_blocks: '구성 요소 패널 표시',
   show_inspector: '인스펙터 표시',
   close_playground: '플레이그라운드 닫기',
+  resize_playground: '드래그하여 플레이그라운드 크기 조정, 두 번 클릭하면 기본 높이',
   collapse_inspector: '인스펙터 접기',
   explain_when_and_how_to_use: '이 도구를 언제, 어떻게 사용해야 하는지 설명하세요…',
   add_parameter: '매개변수 추가',
