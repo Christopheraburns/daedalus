@@ -183,6 +183,8 @@ these items depend on what agentgateway can forward. Agreed 2026-12-04.
 - [ ] **Helios 0.4.0 in the install lines** (README, and the `runtime` lock once D.3 is
   done): `question` becomes required on three tools, and a published Server carries its tools'
   input schemas, so Servers built on 0.3.0 are republished after the upgrade (see Horus `docs/CROSS-REPO.md`).
+  In the same change, `tests/test_helios_pack.py`'s `QUESTION` gains a `question` (0.3.0's
+  schema refuses it, 0.4.0's requires it); every tool also takes an optional `trace_id`.
 
 ## Done since the original milestones
 
