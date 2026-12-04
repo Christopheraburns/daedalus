@@ -159,6 +159,31 @@ them to do first and how.
   enforce read-only browser controls", which clicks a Sign out button that
   open-admin mode hides.
 
+## 7. Helios traces: what Daedalus carries (Helios `docs/trace-burndown.md`)
+
+Helios 0.4.0 records how each question became SQL and draws it (`show_trace`). Daedalus
+serves the tools through agentgateway, which builds MCP from the compiled OpenAPI, so
+these items depend on what agentgateway can forward. Agreed 2026-12-04.
+
+- [ ] **Spike: what agentgateway 1.6 forwards.** Can a pack tool's result reach the MCP
+  client as (a) tool annotations (`readOnlyHint`), (b) image or embedded-resource content and
+  `structuredContent`, (c) a `ui://` resource (MCP Apps), and can (d) the client's
+  `Mcp-Session-Id` reach the executor? Its config schema mentions none of the four by name
+  (only `statefulMode`). For each gap: configuration, an upstream change, or Daedalus
+  answering that part of MCP itself. Decides the next three items.
+- [ ] **`readOnlyHint` on read tools.** A pack tool with `effect="read"` (every Helios tool
+  but none that writes) is announced with `readOnlyHint: true`, so clients can run it
+  without asking. Found 2026-12-03: no Horus tool carries it.
+- [ ] **The MCP session id to packs.** `ToolContext` gains the session id, and the `helios`
+  pack passes it as `Caller(session_id=)`. Needs Helios T.4. Lets Helios group a call
+  without a `trace_id` by chat window instead of by the shared caller.
+- [ ] **Pictures through to the client.** A pack tool can return an SVG or PNG image,
+  `structuredContent`, and a `ui://` resource with its `_meta`; the `helios` pack passes
+  `show_trace`'s output unchanged. Needs Helios T.9.
+- [ ] **Helios 0.4.0 in the install lines** (README, and the `runtime` lock once D.3 is
+  done): `question` becomes required on three tools, so a Server built on 0.3.0 must have
+  its tools re-added after the upgrade (see Horus `docs/CROSS-REPO.md`).
+
 ## Done since the original milestones
 
 Kept here so the list above reads as what is left, not what was done.
