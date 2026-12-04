@@ -177,6 +177,11 @@ these items depend on what agentgateway can forward. Agreed 2026-12-04.
 - [ ] **The MCP session id to packs.** `ToolContext` gains the session id, and the `helios`
   pack passes it as `Caller(session_id=)`. Needs Helios T.4. Lets Helios group a call
   without a `trace_id` by chat window instead of by the shared caller.
+- [ ] **Trace administrators.** A Server setting naming who may see every caller's traces
+  (an administrator or auditor), which the `helios` pack passes as
+  `Stores.trace_access = TraceAdministrators([...])`. Everyone else sees only their own, keyed by
+  the caller's username (or a hash of a token-only caller's token). The new `show_trace` and
+  `list_traces` reach the pack catalogue on their own, through `load_registry()`. Needs Helios T.8.
 - [ ] **Pictures through to the client.** A pack tool can return an SVG or PNG image,
   `structuredContent`, and a `ui://` resource with its `_meta`; the `helios` pack passes
   `show_trace`'s output unchanged. Needs Helios T.9.
