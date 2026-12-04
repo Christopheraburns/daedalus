@@ -184,7 +184,14 @@ these items depend on what agentgateway can forward. Agreed 2026-12-04.
   `list_traces` reach the pack catalogue on their own, through `load_registry()`. Needs Helios T.8.
 - [ ] **Pictures through to the client.** A pack tool can return an SVG or PNG image,
   `structuredContent`, and a `ui://` resource with its `_meta`; the `helios` pack passes
-  `show_trace`'s output unchanged. Needs Helios T.9.
+  `show_trace`'s output unchanged. Needs Helios T.9 (done). The contract, as helios-mcp
+  implements it (`helios_mcp.server.view_content`): a result's `view` (`mime_type`, `text`,
+  `uri`) becomes the content (`image/svg+xml` an image, base64; `text/vnd.mermaid` a fenced
+  ```mermaid``` text; `text/html` an embedded resource), `view` is left out of
+  `structuredContent`, a tool whose registry entry has `app` gets `_meta.ui.resourceUri`, and
+  the server answers `resources/read` for it from `helios_serve.trace_render.APPS`
+  (`text/html;profile=mcp-app`). If agentgateway can't carry images, `show_trace(format="mermaid")`
+  is text and works today.
 - [ ] **Helios 0.4.0 in the install lines** (README, and the `runtime` lock once D.3 is
   done): `question` becomes required on three tools, and a published Server carries its tools'
   input schemas, so Servers built on 0.3.0 are republished after the upgrade (see Horus `docs/CROSS-REPO.md`).
